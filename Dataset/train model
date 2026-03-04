@@ -1,0 +1,66 @@
+import os
+import cv2
+import numpy as np
+from PIL import Image
+import pickle
+
+# Paths
+dataset_path = 'dataset'
+trainer_path = 'trainer'
+model_save_path = os.path.join(trainer_path, 'face_model.yml')
+labels_save_path = os.path.join(trainer_path, 'labels.pkl')
+
+# Create trainer folder if it doesn't exist
+os.makedirs(trainer_path, exist_ok=True)
+
+# Initialize the LBPH face recognizer
+recognizer = cv2.face.LBPHFaceRecognizer_create()
+
+# Load Haar cascade for face detection
+face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
+
+# Labeling variables
+label_ids = {}
+current_id = 0
+x_train = []
+y_labels = []
+
+print("[INFO] Preparing training data...")
+
+# Traverse through dataset
+for root, dirs, files in os.walk(dataset_path):
+    for file in files:
+        if file.lower().endswith(("png", "jpg", "jpeg")):
+            path = os.path.join(root, file)
+            label = os.path.basename(root).lower().replace(" ", "_")
+
+            if label not in label_ids:
+                label_ids[label] = current_id
+                current_id += 1
+            id_ = label_ids[label]
+
+            # Convert image to grayscale
+            pil_image = Image.open(path).convert("L")
+            image_array = np.array(pil_image, "uint8")
+
+            # Detect faces in the image
+            faces = face_cascade.detectMultiScale(image_array, scaleFactor=1.1, minNeighbors=5)
+
+            for (x, y, w, h) in faces:
+                roi = image_array[y:y+h, x:x+w]
+                x_train.append(roi)
+                y_labels.append(id_)
+
+print(f"[INFO] Training on {len(x_train)} face samples...")
+
+# Train the recognizer
+recognizer.train(x_train, np.array(y_labels))
+
+# Save trained model
+recognizer.save(model_save_path)
+
+# Save label-to-ID mapping
+with open(labels_save_path, 'wb') as f:
+    pickle.dump(label_ids, f)
+
+print("[INFO] Training complete. Model and labels saved.")
